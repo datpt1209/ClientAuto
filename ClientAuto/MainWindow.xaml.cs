@@ -86,29 +86,7 @@ namespace ClientAuto
 
             DirectoryTextBox.Text = _config.DirectoryPath;
 
-            StartRootWatcher(_config.DirectoryPath);
-
-            //string todayFolderName = DateTime.Now.ToString("yyyyMMdd");
-            //string todayFolderPath =
-            //    Path.Combine(_config.DirectoryPath, todayFolderName);
-
-            //if (Directory.Exists(todayFolderPath))
-            //{
-            //    // Chỉ bắt đầu theo dõi file mới
-            //    StartDayWatcher(todayFolderPath);
-            //}
-            //else
-            //{
-            //    StatusTextBlock.Text =
-            //        $"Chờ thư mục ngày: {todayFolderName}";
-
-            //    LogActivity(
-            //        $"Chưa có thư mục ngày {todayFolderName}, đang chờ tạo...");
-            //}
-
-            StartAlinityQcWatcher();
-
-            //StartCobasWatcher();
+            StartCobasWatcher();
         }
 
         // Watch the fixed root directory for creation of daily folders
@@ -914,7 +892,10 @@ namespace ClientAuto
                 var config = new AppConfig
                 {
                     ServerIP = txtIpAddress.Text.Trim(),
-                    Port = port
+                    Port = port,
+                    DirectoryPath = _config != null ? _config.DirectoryPath : null,
+                    FileName = _config != null ? _config.FileName : null,
+                    FileExtension = _config != null ? _config.FileExtension : null
                 };
 
                 string json = JsonConvert.SerializeObject(
@@ -922,6 +903,7 @@ namespace ClientAuto
                     Newtonsoft.Json.Formatting.Indented);
 
                 File.WriteAllText(ConfigFilePath, json);
+                _config = config;
 
                 MessageBox.Show(
                     $"Đã lưu cấu hình tại:\n{ConfigFilePath}");
@@ -983,8 +965,15 @@ namespace ClientAuto
             try
             {
                 // DirectoryPath là thư mục root, ví dụ: D:\PureCobas
-                _cobasLogDirectoryPath =
-                    Path.Combine(_config.DirectoryPath, "Logs");
+                // Accept either the Cobas root directory or Logs itself.
+                string configuredPath = _config.DirectoryPath
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+                _cobasLogDirectoryPath = string.Equals(
+                    Path.GetFileName(configuredPath), "Logs",
+                    StringComparison.OrdinalIgnoreCase)
+                    ? configuredPath
+                    : Path.Combine(_config.DirectoryPath, "Logs");
 
                 if (!Directory.Exists(_cobasLogDirectoryPath))
                 {
@@ -1159,35 +1148,58 @@ namespace ClientAuto
 
         private bool IsCobasControlMessage(string message)
         {
-            string[] lines = message.Split(
+            if (string.IsNullOrWhiteSpace(message))
+                return false;
+
+            string[] segments = message.Split(
                 new[] { "<CR>", "\r\n", "\n", "\r" },
                 StringSplitOptions.RemoveEmptyEntries);
 
-            foreach (string rawLine in lines)
+            bool isResultMessage = false;
+            bool isQcSample = false;
+            bool hasResult = false;
+
+            foreach (string rawSegment in segments)
             {
-                string line = rawLine.Trim();
+                string segment = rawSegment.Replace("<VT>", "").Trim();
+                string[] fields = segment.Split('|');
 
-                if (!line.StartsWith(
-                        "SPM",
-                        StringComparison.OrdinalIgnoreCase))
+                switch (fields[0])
                 {
-                    continue;
-                }
+                    case "MSH":
+                        if (fields.Length > 8)
+                        {
+                            string[] messageType = fields[8].Split('^');
+                            isResultMessage = messageType.Length >= 2 &&
+                                messageType[0] == "OUL" &&
+                                messageType[1] == "R22";
+                        }
+                        break;
 
-                if (line.IndexOf(
-                        "CONTROL",
-                        StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return true;
+                    case "SPM":
+                        if (fields.Length > 11 &&
+                            string.Equals(fields[11].Split('^')[0], "Q",
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            isQcSample = true;
+                        }
+                        break;
+
+                    case "OBX":
+                        hasResult = true;
+                        break;
                 }
             }
 
-            return false;
+            return isResultMessage && isQcSample && hasResult;
         }
 
         private string ConvertCobasLogMessageToHl7(string message)
         {
             return message
+                .Replace("\r\n", "")
+                .Replace("\n", "")
+                .Replace("\r", "")
                 .Replace("<VT>", "\u000B")
                 .Replace("<FS>", "\u001C")
                 .Replace("<CR>", "\r");
@@ -1273,6 +1285,9 @@ namespace ClientAuto
                         todayFileName);
 
                 _cobasLogFilePath = todayFilePath;
+                DirectoryTextBox.Text = _cobasLogDirectoryPath;
+                FilterTextBox.Text = todayFileName;
+                StatusTextBlock.Text = "Đang theo dõi dữ liệu QC Cobas: " + todayFileName;
 
                 _cobasWatcher?.Dispose();
 
