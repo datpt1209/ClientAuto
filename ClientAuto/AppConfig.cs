@@ -13,5 +13,7 @@ namespace ClientAuto
         public string DirectoryPath { get; set; }
         public string FileName { get; set; }
         public string FileExtension { get; set; }
+        public string StagoDirectoryPath { get; set; }
+        public string StagoFileNamePattern { get; set; }
     }
 }

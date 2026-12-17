@@ -89,7 +89,10 @@
             <TextBlock Grid.Row="1" Text="File filter (e.g., *.txt):" FontWeight="Bold" Margin="5" Visibility="Visible" />
             <TextBox Grid.Row="1" Grid.Column="1" Name="FilterTextBox" IsReadOnly="True" Margin="5" Visibility="Visible" />
 
-            <TextBlock Grid.Row="2" TextWrapping="Wrap" Grid.ColumnSpan="2" Name="StatusTextBlock" Text="" Foreground="Green" Margin="0,10,0,0" Visibility="Visible" />
+            <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,10,0,0">
+                <TextBlock Name="StatusTextBlock" TextWrapping="Wrap" Foreground="Green" />
+                <TextBlock Name="StagoStatusTextBlock" TextWrapping="Wrap" Foreground="Green" Visibility="Collapsed" />
+            </StackPanel>
 
             <TextBlock Grid.Row="3" Text="Activity log:" FontWeight="Bold" Margin="5" Visibility="Visible" />
             <TextBox Margin="5"

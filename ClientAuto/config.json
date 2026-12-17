@@ -3,5 +3,7 @@
   "Port": 8000,
   "DirectoryPath": "C:\\Users\\LT\\Desktop\\Logs",
   "FileName": "logfile.log",
-  "FileExtension": ".log"
+  "FileExtension": ".log",
+  "StagoDirectoryPath": null,
+  "StagoFileNamePattern": "ResultTestStaCompactMax2{date}.log"
 } 

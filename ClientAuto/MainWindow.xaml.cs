@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Markup;
@@ -33,6 +34,7 @@ namespace ClientAuto
 
         private FileSystemWatcher _fileWatcher;
         private FileSystemWatcher _cobasWatcher;
+        private CancellationTokenSource _stagoCancellation;
         private readonly Dictionary<string, long> _fileReadPossitions = new Dictionary<string, long>();
 
         private AppConfig _config;
@@ -74,8 +76,26 @@ namespace ClientAuto
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            if (_config == null ||
-                string.IsNullOrWhiteSpace(_config.DirectoryPath) ||
+            if (_config == null)
+            {
+                return;
+            }
+
+            bool useLegacyStagoDirectory = string.IsNullOrWhiteSpace(_config.StagoDirectoryPath)
+                && StagoQcMonitor.IsLegacyFileName(_config.FileName);
+            string stagoDirectory = useLegacyStagoDirectory
+                ? _config.DirectoryPath
+                : _config.StagoDirectoryPath;
+            if (!string.IsNullOrWhiteSpace(stagoDirectory))
+            {
+                StartStagoMonitor(stagoDirectory);
+                if (useLegacyStagoDirectory || string.IsNullOrWhiteSpace(_config.DirectoryPath))
+                {
+                    return;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(_config.DirectoryPath) ||
                 !Directory.Exists(_config.DirectoryPath))
             {
                 LogActivity(
@@ -87,6 +107,58 @@ namespace ClientAuto
             DirectoryTextBox.Text = _config.DirectoryPath;
 
             StartCobasWatcher();
+        }
+
+        private void StartStagoMonitor(string directoryPath)
+        {
+            if (_stagoCancellation != null)
+            {
+                return;
+            }
+
+            try
+            {
+                var monitor = new StagoQcMonitor(
+                    directoryPath.Trim(), _config.StagoFileNamePattern, UpdateStagoStatus,
+                    LogActivity, SendStagoQc);
+                _stagoCancellation = new CancellationTokenSource();
+                CancellationTokenSource cancellation = _stagoCancellation;
+                Task.Run(() => monitor.RunAsync(cancellation.Token));
+                Title = string.IsNullOrWhiteSpace(_config.DirectoryPath)
+                    || StagoQcMonitor.IsLegacyFileName(_config.FileName)
+                    ? "Client Auto - StagoCompact"
+                    : "Client Auto - Cobas Pure / StagoCompact";
+            }
+            catch (ArgumentException ex)
+            {
+                LogActivity($"Cấu hình StagoCompact không hợp lệ: {ex.Message}");
+            }
+        }
+
+        private void UpdateStagoStatus(string message)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                StagoStatusTextBlock.Text = message;
+                StagoStatusTextBlock.Visibility = Visibility.Visible;
+            }));
+        }
+
+        private void SendStagoQc(string message)
+        {
+            AppConfig config = _config;
+            using (var client = new TcpClient())
+            {
+                Task connect = client.ConnectAsync(config.ServerIP, config.Port);
+                if (!connect.Wait(TimeSpan.FromSeconds(3)))
+                {
+                    throw new IOException("Hết thời gian kết nối server.");
+                }
+
+                client.SendTimeout = 3000;
+                byte[] bytes = Encoding.ASCII.GetBytes(message);
+                client.GetStream().Write(bytes, 0, bytes.Length);
+            }
         }
 
         // Watch the fixed root directory for creation of daily folders
@@ -747,6 +819,7 @@ namespace ClientAuto
 
         protected override void OnClosed(EventArgs e)
         {
+            _stagoCancellation?.Cancel();
             _alinityFileWatcher?.Dispose();
     _alinityRootWatcher?.Dispose();
 
@@ -895,7 +968,9 @@ namespace ClientAuto
                     Port = port,
                     DirectoryPath = _config != null ? _config.DirectoryPath : null,
                     FileName = _config != null ? _config.FileName : null,
-                    FileExtension = _config != null ? _config.FileExtension : null
+                    FileExtension = _config != null ? _config.FileExtension : null,
+                    StagoDirectoryPath = _config != null ? _config.StagoDirectoryPath : null,
+                    StagoFileNamePattern = _config != null ? _config.StagoFileNamePattern : null
                 };
 
                 string json = JsonConvert.SerializeObject(

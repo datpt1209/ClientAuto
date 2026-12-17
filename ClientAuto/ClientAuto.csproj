@@ -99,6 +99,8 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="AppConfig.cs" />
+    <Compile Include="StagoQcMonitor.cs" />
+    <Compile Include="StagoQcReader.cs" />
     <Compile Include="MainWindow.xaml.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
       <SubType>Code</SubType>
