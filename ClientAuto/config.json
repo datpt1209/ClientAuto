@@ -1,5 +1,5 @@
 ﻿{
-  "ServerIP": "192.168.60.189",
+  "ServerIP": "192.168.1.8",
   "Port": 8000,
   "DirectoryPath": "C:\\Users\\LT\\Desktop\\Logs",
   "FileName": "logfile.log",
