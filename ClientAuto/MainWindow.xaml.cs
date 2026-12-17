@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Markup;
 
 namespace ClientAuto
@@ -38,6 +39,8 @@ namespace ClientAuto
         private readonly Dictionary<string, long> _fileReadPossitions = new Dictionary<string, long>();
 
         private AppConfig _config;
+        private AppConfig _activeMonitorConfig;
+        private bool _monitoringInitialized;
 
         // Add these fields to the class (near other FileSystemWatcher fields)
         private FileSystemWatcher _rootWatcher;
@@ -67,6 +70,7 @@ namespace ClientAuto
         public MainWindow()
         {
             InitializeComponent();
+            AnalyzerComboBox.ItemsSource = Enum.GetValues(typeof(Analyzer));
 
             // Mặc định luôn khởi động cùng Windows
             chkStartup.IsChecked = true;
@@ -76,37 +80,41 @@ namespace ClientAuto
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            if (_config == null)
+            if (_config == null || _monitoringInitialized)
             {
                 return;
             }
 
-            bool useLegacyStagoDirectory = string.IsNullOrWhiteSpace(_config.StagoDirectoryPath)
-                && StagoQcMonitor.IsLegacyFileName(_config.FileName);
-            string stagoDirectory = useLegacyStagoDirectory
-                ? _config.DirectoryPath
-                : _config.StagoDirectoryPath;
-            if (!string.IsNullOrWhiteSpace(stagoDirectory))
-            {
-                StartStagoMonitor(stagoDirectory);
-                if (useLegacyStagoDirectory || string.IsNullOrWhiteSpace(_config.DirectoryPath))
-                {
-                    return;
-                }
-            }
+            _monitoringInitialized = true;
+            Analyzer analyzer = _config.GetSelectedAnalyzer();
+            string directory = _config.GetAnalyzerDirectory(analyzer);
+            Title = $"Client Auto - {analyzer}";
 
-            if (string.IsNullOrWhiteSpace(_config.DirectoryPath) ||
-                !Directory.Exists(_config.DirectoryPath))
+            if (string.IsNullOrWhiteSpace(directory) ||
+                (analyzer != Analyzer.StagoCompact && !Directory.Exists(directory)))
             {
-                LogActivity(
-                    "Cấu hình thư mục gốc không hợp lệ hoặc thư mục không tồn tại.");
-
+                StatusTextBlock.Text = $"Thư mục log của {analyzer} chưa được cấu hình hoặc không tồn tại.";
+                LogActivity(StatusTextBlock.Text);
                 return;
             }
 
-            DirectoryTextBox.Text = _config.DirectoryPath;
-
-            StartCobasWatcher();
+            _activeMonitorConfig = _config;
+            DirectoryTextBox.Text = directory;
+            switch (analyzer)
+            {
+                case Analyzer.Alinity:
+                    StartAlinityQcWatcher(directory);
+                    break;
+                case Analyzer.Cobas:
+                    StartCobasWatcher(directory);
+                    break;
+                case Analyzer.StagoCompact:
+                    FilterTextBox.Text = string.IsNullOrWhiteSpace(_config.StagoFileNamePattern)
+                        ? StagoQcMonitor.DefaultFileNamePattern
+                        : _config.StagoFileNamePattern;
+                    StartStagoMonitor(directory);
+                    break;
+            }
         }
 
         private void StartStagoMonitor(string directoryPath)
@@ -124,10 +132,6 @@ namespace ClientAuto
                 _stagoCancellation = new CancellationTokenSource();
                 CancellationTokenSource cancellation = _stagoCancellation;
                 Task.Run(() => monitor.RunAsync(cancellation.Token));
-                Title = string.IsNullOrWhiteSpace(_config.DirectoryPath)
-                    || StagoQcMonitor.IsLegacyFileName(_config.FileName)
-                    ? "Client Auto - StagoCompact"
-                    : "Client Auto - Cobas Pure / StagoCompact";
             }
             catch (ArgumentException ex)
             {
@@ -139,14 +143,13 @@ namespace ClientAuto
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                StagoStatusTextBlock.Text = message;
-                StagoStatusTextBlock.Visibility = Visibility.Visible;
+                StatusTextBlock.Text = message;
             }));
         }
 
         private void SendStagoQc(string message)
         {
-            AppConfig config = _config;
+            AppConfig config = _activeMonitorConfig;
             using (var client = new TcpClient())
             {
                 Task connect = client.ConnectAsync(config.ServerIP, config.Port);
@@ -471,6 +474,7 @@ namespace ClientAuto
 
                 txtIpAddress.Text = _config.ServerIP;
                 txtPort.Text = _config.Port.ToString();
+                AnalyzerComboBox.SelectedItem = _config.GetSelectedAnalyzer();
             }
             catch (Exception ex)
             {
@@ -481,6 +485,14 @@ namespace ClientAuto
                     "Error",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
+            }
+        }
+
+        private void AnalyzerComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (AnalyzerComboBox.SelectedItem is Analyzer analyzer)
+            {
+                AnalyzerDirectoryTextBox.Text = _config?.GetAnalyzerDirectory(analyzer) ?? string.Empty;
             }
         }
 
@@ -962,16 +974,21 @@ namespace ClientAuto
                     return;
                 }
 
-                var config = new AppConfig
+                if (!(AnalyzerComboBox.SelectedItem is Analyzer analyzer))
                 {
-                    ServerIP = txtIpAddress.Text.Trim(),
-                    Port = port,
-                    DirectoryPath = _config != null ? _config.DirectoryPath : null,
-                    FileName = _config != null ? _config.FileName : null,
-                    FileExtension = _config != null ? _config.FileExtension : null,
-                    StagoDirectoryPath = _config != null ? _config.StagoDirectoryPath : null,
-                    StagoFileNamePattern = _config != null ? _config.StagoFileNamePattern : null
-                };
+                    MessageBox.Show("Chọn máy đọc QC trước khi lưu.");
+                    return;
+                }
+
+                string directory = AnalyzerDirectoryTextBox.Text.Trim();
+                if (directory.Length == 0)
+                {
+                    MessageBox.Show("Nhập thư mục log của máy đã chọn.");
+                    return;
+                }
+
+                var config = (_config ?? new AppConfig()).WithAnalyzerSettings(
+                    analyzer, Path.GetFullPath(directory), txtIpAddress.Text.Trim(), port);
 
                 string json = JsonConvert.SerializeObject(
                     config,
@@ -980,8 +997,7 @@ namespace ClientAuto
                 File.WriteAllText(ConfigFilePath, json);
                 _config = config;
 
-                MessageBox.Show(
-                    $"Đã lưu cấu hình tại:\n{ConfigFilePath}");
+                MessageBox.Show($"Đã lưu cấu hình {analyzer}. Mở lại Client Auto để áp dụng cấu hình đọc QC.");
             }
             catch (Exception ex)
             {
@@ -1035,20 +1051,20 @@ namespace ClientAuto
             //ReadExistingXmlFiles();
         }
 
-        private void StartCobasWatcher()
+        private void StartCobasWatcher(string directory)
         {
             try
             {
                 // DirectoryPath là thư mục root, ví dụ: D:\PureCobas
                 // Accept either the Cobas root directory or Logs itself.
-                string configuredPath = _config.DirectoryPath
+                string configuredPath = directory
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
                 _cobasLogDirectoryPath = string.Equals(
                     Path.GetFileName(configuredPath), "Logs",
                     StringComparison.OrdinalIgnoreCase)
                     ? configuredPath
-                    : Path.Combine(_config.DirectoryPath, "Logs");
+                    : Path.Combine(directory, "Logs");
 
                 if (!Directory.Exists(_cobasLogDirectoryPath))
                 {
@@ -1284,8 +1300,8 @@ namespace ClientAuto
         {
             try
             {
-                string serverIp = _config.ServerIP;
-                int port = _config.Port;
+                string serverIp = _activeMonitorConfig.ServerIP;
+                int port = _activeMonitorConfig.Port;
 
                 using (var client = new TcpClient())
                 {
@@ -1310,9 +1326,11 @@ namespace ClientAuto
         {
             _cobasWatcher?.Dispose();
 
+            DirectoryTextBox.Text = _cobasLogDirectoryPath;
+            StatusTextBlock.Text = $"Đang chờ thư mục Logs của Cobas: {_cobasLogDirectoryPath}";
             _cobasWatcher = new FileSystemWatcher
             {
-                Path = _config.DirectoryPath,
+                Path = Path.GetDirectoryName(_cobasLogDirectoryPath),
                 Filter = "Logs",
                 NotifyFilter = NotifyFilters.DirectoryName,
                 IncludeSubdirectories = false
@@ -1406,22 +1424,12 @@ namespace ClientAuto
             }
         }
 
-        private void StartAlinityQcWatcher()
+        private void StartAlinityQcWatcher(string directory)
         {
             try
             {
-                if (_config == null ||
-                    string.IsNullOrWhiteSpace(_config.DirectoryPath) ||
-                    !Directory.Exists(_config.DirectoryPath))
-                {
-                    LogActivity(
-                        "Thư mục Root Alinity không hợp lệ hoặc không tồn tại.");
-
-                    return;
-                }
-
                 // Theo dõi trực tiếp thư mục Root
-                _alinityLogDirectoryPath = _config.DirectoryPath;
+                _alinityLogDirectoryPath = directory;
 
                 StartAlinityTodayFileWatcher();
             }
@@ -1795,6 +1803,9 @@ namespace ClientAuto
                         todayFileName);
 
                 _alinityQcFilePath = todayFilePath;
+                DirectoryTextBox.Text = _alinityLogDirectoryPath;
+                FilterTextBox.Text = todayFileName;
+                StatusTextBlock.Text = "Đang theo dõi dữ liệu QC Alinity: " + todayFileName;
 
                 _alinityFileWatcher?.Dispose();
 
@@ -1844,10 +1855,11 @@ namespace ClientAuto
         {
             try
             {
-                if (_config == null ||
-                    string.IsNullOrWhiteSpace(_config.ServerIP) ||
-                    _config.Port <= 0 ||
-                    _config.Port > 65535)
+                AppConfig config = _activeMonitorConfig;
+                if (config == null ||
+                    string.IsNullOrWhiteSpace(config.ServerIP) ||
+                    config.Port <= 0 ||
+                    config.Port > 65535)
                 {
                     LogActivity(
                         "Cấu hình server không hợp lệ.");
@@ -1855,8 +1867,8 @@ namespace ClientAuto
                     return;
                 }
 
-                string serverIp = _config.ServerIP;
-                int serverPort = _config.Port;
+                string serverIp = config.ServerIP;
+                int serverPort = config.Port;
 
                 byte[] bytes =
                     Encoding.UTF8.GetBytes(qcFrame);

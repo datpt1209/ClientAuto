@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:ClientAuto"
         mc:Ignorable="d"
         Loaded="Window_Loaded"    
-        Title="Client Auto - Cobas Pure" Height="570" Width="800">
+        Title="Client Auto" Height="640" Width="800">
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
@@ -14,19 +14,13 @@
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <!-- IP Address row -->
             <RowDefinition Height="Auto"/>
-            <!-- Port row -->
-            <!-- Make data row stretch to available space instead of fixed 100 -->
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <!-- Data row, stretches to fill remaining space -->
             <RowDefinition Height="Auto"/>
-            <!-- Buttons row -->
             <RowDefinition Height="Auto"/>
-            <!-- Checkbox row -->
-            <RowDefinition Height="auto"/>
-            <!--status Directory row -->
-
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <Label Grid.Row="0" Grid.Column="0" Content="IP Server:" Margin="5" VerticalAlignment="Center"/>
@@ -35,9 +29,19 @@
         <Label Grid.Row="1" Grid.Column="0" Content="Port:" Margin="5" VerticalAlignment="Center"/>
         <TextBox Grid.Row="1" Grid.Column="1" x:Name="txtPort" Margin="5"/>
 
-        <Label Grid.Row="2" Grid.Column="0" Content="Data:" Margin="5" VerticalAlignment="Top"/>
+        <Label Grid.Row="2" Grid.Column="0" Content="Máy đọc QC" Target="{Binding ElementName=AnalyzerComboBox}"
+               Margin="5" VerticalAlignment="Center"/>
+        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="AnalyzerComboBox" Margin="5"
+                  Width="200" HorizontalAlignment="Left"
+                  SelectionChanged="AnalyzerComboBox_SelectionChanged"/>
+
+        <Label Grid.Row="3" Grid.Column="0" Content="Thư mục log" Target="{Binding ElementName=AnalyzerDirectoryTextBox}"
+               Margin="5" VerticalAlignment="Center"/>
+        <TextBox Grid.Row="3" Grid.Column="1" x:Name="AnalyzerDirectoryTextBox" Margin="5"/>
+
+        <Label Grid.Row="4" Grid.Column="0" Content="Data:" Margin="5" VerticalAlignment="Top"/>
         <TextBox
-             Grid.Row="2" Grid.Column="1" 
+             Grid.Row="4" Grid.Column="1"
              x:Name="txtData" Margin="5" 
              TextWrapping="Wrap"
              AcceptsReturn="True"
@@ -50,7 +54,7 @@
              MinHeight="150"/>
 
         <!-- StackPanel to arrange buttons horizontally -->
-        <StackPanel Grid.Row="3" Grid.Column="1"  Orientation="Horizontal" HorizontalAlignment="Center" Margin="5">
+        <StackPanel Grid.Row="5" Grid.Column="1"  Orientation="Horizontal" HorizontalAlignment="Center" Margin="5">
             <Button x:Name="btnSend" Content="Send" Click="BtnSend_Click" Margin="5"/>
             <Button x:Name="btnClear" Content="Clear" Click="BtnClear_Click" Margin="5"/>
             <Button x:Name="btnSaveConfig" Content="Save Config" Click="BtnSaveConfig_Click" Margin="5"/>
@@ -63,13 +67,13 @@
         </StackPanel>
 
         <!-- CheckBox for startup with Windows -->
-        <StackPanel Orientation="Horizontal" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Center">
             <CheckBox  x:Name="chkStartup" Content="Start with Windows" Checked="ChkStartup_Checked" Unchecked="ChkStartup_Unchecked" Margin="5" HorizontalAlignment="Center"/>
             <CheckBox  x:Name="chkReadFile" Content="Read QC File" Visibility="Collapsed" Checked="ChkReadFile_Checked" Unchecked="ChkStartup_Unchecked" Margin="5" HorizontalAlignment="Center"/>
 
         </StackPanel>
 
-        <Grid Grid.Row="5" Grid.ColumnSpan="2" Visibility="Visible">
+        <Grid Grid.Row="7" Grid.ColumnSpan="2" Visibility="Visible">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="auto"></ColumnDefinition>
                 <ColumnDefinition Width="*"></ColumnDefinition>
@@ -89,10 +93,8 @@
             <TextBlock Grid.Row="1" Text="File filter (e.g., *.txt):" FontWeight="Bold" Margin="5" Visibility="Visible" />
             <TextBox Grid.Row="1" Grid.Column="1" Name="FilterTextBox" IsReadOnly="True" Margin="5" Visibility="Visible" />
 
-            <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,10,0,0">
-                <TextBlock Name="StatusTextBlock" TextWrapping="Wrap" Foreground="Green" />
-                <TextBlock Name="StagoStatusTextBlock" TextWrapping="Wrap" Foreground="Green" Visibility="Collapsed" />
-            </StackPanel>
+            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Name="StatusTextBlock"
+                       TextWrapping="Wrap" Foreground="Green" Margin="0,10,0,0" />
 
             <TextBlock Grid.Row="3" Text="Activity log:" FontWeight="Bold" Margin="5" Visibility="Visible" />
             <TextBox Margin="5"

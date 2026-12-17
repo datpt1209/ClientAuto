@@ -5,5 +5,8 @@
   "FileName": "logfile.log",
   "FileExtension": ".log",
   "StagoDirectoryPath": null,
-  "StagoFileNamePattern": "ResultTestStaCompactMax2{date}.log"
-} 
+  "StagoFileNamePattern": "ResultTestStaCompactMax2{date}.log",
+  "SelectedAnalyzer": null,
+  "AlinityDirectoryPath": null,
+  "CobasDirectoryPath": null
+}

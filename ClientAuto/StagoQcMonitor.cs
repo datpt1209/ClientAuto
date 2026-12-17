@@ -13,7 +13,7 @@ namespace ClientAuto
     internal sealed class StagoQcMonitor
     {
         private const string DatePlaceholder = "{date}";
-        private const string DefaultFileNamePattern = "ResultTestStaCompactMax2{date}.log";
+        internal const string DefaultFileNamePattern = "ResultTestStaCompactMax2{date}.log";
         private const int CheckpointSize = 32;
 
         private readonly string _directory;
