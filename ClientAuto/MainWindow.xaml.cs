@@ -3,6 +3,7 @@ using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
@@ -1171,129 +1172,94 @@ namespace ClientAuto
 
         private void ProcessCobasMessages()
         {
-            const string messageStart = "<VT>";
-            const string messageEnd = "<FS><CR>";
+            while (TryReadCobasLogMessage(out string message))
+            {
+                if (IsCobasControlMessage(message))
+                {
+                    LogActivity("Phát hiện kết quả QC Cobas. Đang gửi server...");
+                    SendCobasData(message);
+                }
+            }
+        }
 
+        private bool TryReadCobasLogMessage(out string message)
+        {
+            message = string.Empty;
             while (true)
             {
-                int startIndex =
-                    _cobasPendingContent.IndexOf(
-                        messageStart,
-                        StringComparison.Ordinal);
-
-                if (startIndex < 0)
+                Match start = Regex.Match(_cobasPendingContent, @"<VT>|\x0B");
+                if (!start.Success)
                 {
-                    // Giữ lại phần cuối để tránh mất chuỗi <VT>
-                    if (_cobasPendingContent.Length > messageStart.Length)
-                    {
-                        _cobasPendingContent =
-                            _cobasPendingContent.Substring(
-                                _cobasPendingContent.Length -
-                                messageStart.Length);
-                    }
-
-                    return;
+                    // Preserve a partial textual <VT> at the end of the read.
+                    if (_cobasPendingContent.Length > 3)
+                        _cobasPendingContent = _cobasPendingContent.Substring(_cobasPendingContent.Length - 3);
+                    return false;
                 }
 
-                if (startIndex > 0)
+                if (start.Index > 0)
+                    _cobasPendingContent = _cobasPendingContent.Substring(start.Index);
+
+                bool textual = start.Value == "<VT>";
+                string endMarker = textual ? "<FS><CR>" : "\u001C\r";
+                int end = _cobasPendingContent.IndexOf(endMarker, start.Length, StringComparison.Ordinal);
+                Match next = Regex.Match(_cobasPendingContent.Substring(start.Length), @"<VT>|\x0B");
+                if (next.Success && (end < 0 || start.Length + next.Index < end))
                 {
-                    _cobasPendingContent =
-                        _cobasPendingContent.Substring(startIndex);
-                }
-
-                int endIndex =
-                    _cobasPendingContent.IndexOf(
-                        messageEnd,
-                        messageStart.Length,
-                        StringComparison.Ordinal);
-
-                if (endIndex < 0)
-                {
-                    // Message chưa ghi xong, chờ lần Changed tiếp theo.
-                    return;
-                }
-
-                int messageLength =
-                    endIndex + messageEnd.Length;
-
-                string cobasMessage =
-                    _cobasPendingContent.Substring(0, messageLength);
-
-                _cobasPendingContent =
-                    _cobasPendingContent.Substring(messageLength);
-
-                if (!IsCobasControlMessage(cobasMessage))
-                {
+                    LogActivity("Bỏ qua bản tin Cobas bị thiếu phần cuối.");
+                    _cobasPendingContent = _cobasPendingContent.Substring(start.Length + next.Index);
                     continue;
                 }
 
-                LogActivity(
-                    "Phát hiện kết quả Cobas SPM CONTROL. Đang gửi server...");
+                if (end < 0)
+                    return false;
 
-                string hl7Message =
-                    ConvertCobasLogMessageToHl7(cobasMessage);
-
-                SendCobasData(hl7Message);
+                int length = end + endMarker.Length;
+                message = _cobasPendingContent.Substring(0, length);
+                _cobasPendingContent = _cobasPendingContent.Substring(length);
+                if (textual)
+                {
+                    message = message.Replace("\r", "").Replace("\n", "")
+                        .Replace("<VT>", "\u000B").Replace("<FS>", "\u001C").Replace("<CR>", "\r");
+                }
+                return true;
             }
         }
 
-        private bool IsCobasControlMessage(string message)
+        private static bool IsCobasControlMessage(string message)
         {
-            if (string.IsNullOrWhiteSpace(message))
-                return false;
-
-            string[] segments = message.Split(
-                new[] { "<CR>", "\r\n", "\n", "\r" },
-                StringSplitOptions.RemoveEmptyEntries);
-
             bool isResultMessage = false;
             bool isQcSample = false;
-            bool hasResult = false;
+            string order = string.Empty;
 
-            foreach (string rawSegment in segments)
+            foreach (string segment in message.Split(
+                new[] { '\u000B', '\u001C', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                string segment = rawSegment.Replace("<VT>", "").Trim();
                 string[] fields = segment.Split('|');
-
                 switch (fields[0])
                 {
                     case "MSH":
-                        if (fields.Length > 8)
-                        {
-                            string[] messageType = fields[8].Split('^');
-                            isResultMessage = messageType.Length >= 2 &&
-                                messageType[0] == "OUL" &&
-                                messageType[1] == "R22";
-                        }
+                        isResultMessage = fields.Length > 8 &&
+                            fields[8].StartsWith("OUL^R22^", StringComparison.OrdinalIgnoreCase);
                         break;
-
                     case "SPM":
-                        if (fields.Length > 11 &&
-                            string.Equals(fields[11].Split('^')[0], "Q",
-                                StringComparison.OrdinalIgnoreCase))
-                        {
-                            isQcSample = true;
-                        }
+                        isQcSample = fields.Length > 11 &&
+                            string.Equals(fields[11].Split('^')[0], "Q", StringComparison.OrdinalIgnoreCase);
+                        order = string.Empty;
                         break;
-
+                    case "OBR":
+                        order = fields.Length > 4 ? fields[4].Split('^')[0].Trim() : string.Empty;
+                        break;
                     case "OBX":
-                        hasResult = true;
+                        if (isResultMessage && isQcSample && order.Length > 0 && fields.Length > 5 &&
+                            string.Equals(order, fields[3].Split('^')[0].Trim(), StringComparison.OrdinalIgnoreCase) &&
+                            double.TryParse(fields[5], NumberStyles.Float, CultureInfo.InvariantCulture, out double value) &&
+                            !double.IsNaN(value) && !double.IsInfinity(value))
+                            return true;
                         break;
                 }
             }
 
-            return isResultMessage && isQcSample && hasResult;
-        }
-
-        private string ConvertCobasLogMessageToHl7(string message)
-        {
-            return message
-                .Replace("\r\n", "")
-                .Replace("\n", "")
-                .Replace("\r", "")
-                .Replace("<VT>", "\u000B")
-                .Replace("<FS>", "\u001C")
-                .Replace("<CR>", "\r");
+            return false;
         }
 
         private void SendCobasData(string data)
