@@ -34,10 +34,6 @@ namespace ClientAuto
         private static readonly string DataFilePath =
             Path.Combine(ApplicationDirectory, "data.txt");
 
-        private static readonly string CobasQcLogDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ClientAuto", "Logs");
-
         private FileSystemWatcher _fileWatcher;
         private FileSystemWatcher _cobasWatcher;
         private CancellationTokenSource _stagoCancellation;
@@ -1183,7 +1179,11 @@ namespace ClientAuto
                     continue;
 
                 string source = string.Join(" + ", modules);
-                LogCobasQc($"Phát hiện QC {source}. Đang gửi server...");
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    CobasQcStatusTextBlock.Text = $"Đã nhận QC từ {source}.";
+                    CobasQcStatusTextBlock.Visibility = Visibility.Visible;
+                }));
                 SendCobasData(message, source);
             }
         }
@@ -1295,24 +1295,6 @@ namespace ClientAuto
             return modules;
         }
 
-        private void LogCobasQc(string message)
-        {
-            LogActivity(message);
-            try
-            {
-                DateTime now = DateTime.Now;
-                Directory.CreateDirectory(CobasQcLogDirectory);
-                string fileName = "cobas-qc-" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log";
-                string timestamp = now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-                File.AppendAllText(Path.Combine(CobasQcLogDirectory, fileName),
-                    $"[{timestamp}] {message}{Environment.NewLine}", Encoding.UTF8);
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                LogActivity($"Không ghi được file log QC Cobas: {ex.Message}");
-            }
-        }
-
         private void SendCobasData(string data, string source)
         {
             try
@@ -1330,12 +1312,10 @@ namespace ClientAuto
                         stream.Write(bytes, 0, bytes.Length);
                     }
                 }
-
-                LogCobasQc($"Đã gửi QC {source} qua TCP.");
             }
             catch (Exception ex)
             {
-                LogCobasQc($"Lỗi gửi QC {source} đến server: {ex.Message}");
+                LogActivity($"Lỗi gửi QC {source} đến server: {ex.Message}");
             }
         }
 
