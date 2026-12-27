@@ -34,6 +34,10 @@ namespace ClientAuto
         private static readonly string DataFilePath =
             Path.Combine(ApplicationDirectory, "data.txt");
 
+        private static readonly string CobasQcLogDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ClientAuto", "Logs");
+
         private FileSystemWatcher _fileWatcher;
         private FileSystemWatcher _cobasWatcher;
         private CancellationTokenSource _stagoCancellation;
@@ -1174,11 +1178,13 @@ namespace ClientAuto
         {
             while (TryReadCobasLogMessage(out string message))
             {
-                if (IsCobasControlMessage(message))
-                {
-                    LogActivity("Phát hiện kết quả QC Cobas. Đang gửi server...");
-                    SendCobasData(message);
-                }
+                List<string> modules = GetCobasQcModules(message);
+                if (modules.Count == 0)
+                    continue;
+
+                string source = string.Join(" + ", modules);
+                LogCobasQc($"Phát hiện QC {source}. Đang gửi server...");
+                SendCobasData(message, source);
             }
         }
 
@@ -1225,8 +1231,9 @@ namespace ClientAuto
             }
         }
 
-        private static bool IsCobasControlMessage(string message)
+        private static List<string> GetCobasQcModules(string message)
         {
+            var modules = new List<string>();
             bool isResultMessage = false;
             bool isQcSample = false;
             string order = string.Empty;
@@ -1254,15 +1261,59 @@ namespace ClientAuto
                             string.Equals(order, fields[3].Split('^')[0].Trim(), StringComparison.OrdinalIgnoreCase) &&
                             double.TryParse(fields[5], NumberStyles.Float, CultureInfo.InvariantCulture, out double value) &&
                             !double.IsNaN(value) && !double.IsInfinity(value))
-                            return true;
+                        {
+                            string module = fields.Length > 18
+                                ? fields[18].Split('~')[0].Split('^')[0].Trim().Replace(" ", "")
+                                : string.Empty;
+
+                            string name;
+                            switch (module.ToLowerInvariant())
+                            {
+                                case "c303":
+                                    name = "Cobas c303";
+                                    break;
+                                case "ise":
+                                    name = "ISE";
+                                    break;
+                                case "e402":
+                                    name = "Cobas e402";
+                                    break;
+                                default:
+                                    name = "Cobas (chưa xác định module)";
+                                    break;
+                            }
+
+                            if (!modules.Contains(name))
+                                modules.Add(name);
+
+                            order = string.Empty;
+                        }
                         break;
                 }
             }
 
-            return false;
+            return modules;
         }
 
-        private void SendCobasData(string data)
+        private void LogCobasQc(string message)
+        {
+            LogActivity(message);
+            try
+            {
+                DateTime now = DateTime.Now;
+                Directory.CreateDirectory(CobasQcLogDirectory);
+                string fileName = "cobas-qc-" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log";
+                string timestamp = now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                File.AppendAllText(Path.Combine(CobasQcLogDirectory, fileName),
+                    $"[{timestamp}] {message}{Environment.NewLine}", Encoding.UTF8);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                LogActivity($"Không ghi được file log QC Cobas: {ex.Message}");
+            }
+        }
+
+        private void SendCobasData(string data, string source)
         {
             try
             {
@@ -1280,11 +1331,11 @@ namespace ClientAuto
                     }
                 }
 
-                LogActivity("Gửi dữ liệu Cobas CONTROL thành công.");
+                LogCobasQc($"Đã gửi QC {source} qua TCP.");
             }
             catch (Exception ex)
             {
-                LogActivity($"Lỗi gửi dữ liệu Cobas đến server: {ex.Message}");
+                LogCobasQc($"Lỗi gửi QC {source} đến server: {ex.Message}");
             }
         }
 
